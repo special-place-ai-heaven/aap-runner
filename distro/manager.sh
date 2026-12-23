@@ -784,23 +784,39 @@ measure_io() {
 # Child is a new session with a clean command, so the registration token
 # (an unexported local) is not in its environment. disarm kills the sleep
 # before it can stop the container.
+# STATE is the slot's state file. It is read when the clock ends, right before
+# the stop: when this container runs a job then, the clock sleeps on until the
+# job has had its SECONDS. The rest is held to 0..SECONDS, because the stamp is
+# from the wall clock: a wrong stamp or a clock step ends the container after
+# twice SECONDS at the latest. The second end stops it whatever the state says.
+# arm_wall_clock SECONDS CONTAINER [STATE]
 arm_wall_clock() {
-  local seconds="$1" name="$2"
+  local seconds="$1" name="$2" state="${3:-/dev/null}"
   if ! command -v setsid >/dev/null 2>&1; then
     echo "refusing: setsid is required for the job wall clock" >&2
     return 1
   fi
-  # Single quotes on purpose: this shell must not expand the clock's $1/$2.
+  # Single quotes on purpose: this shell must not expand the clock's $1/$2/$3.
   # shellcheck disable=SC2016
   setsid bash -c '
     sleep "$1"
+    st="" ns="" c=""
+    { read -r st ns c _ < "$3"; } 2>/dev/null
+    if [[ "${st}" == running && "${c}" == "$2" && "${ns}" =~ ^[1-9][0-9]{0,18}$ ]]; then
+      left=$((ns / 1000000000 + $1 - $(date +%s)))
+      if ((left > $1)); then left=$1; fi
+      if ((left > 0)); then
+        echo "slot ${3##*-}: wall clock ${1}s elapsed, but its job started later; stopping $2 in ${left}s" >&2
+        sleep "${left}"
+      fi
+    fi
     echo "wall clock ${1}s elapsed; stopping $2" >&2
     docker stop -t 20 "$2" || echo "warning: docker stop of $2 failed" >&2
     if ! docker rm -f "$2"; then
       echo "warning: docker rm -f of $2 failed; killing it" >&2
       docker kill "$2" || echo "warning: docker kill of $2 failed; the job may outlive its wall clock" >&2
     fi
-  ' _ "${seconds}" "${name}" >/dev/null &
+  ' _ "${seconds}" "${name}" "${state}" >/dev/null &
   echo $!
 }
 
@@ -1406,7 +1422,7 @@ run_one() {
   fi
   seconds=$((AAP_JOB_TIMEOUT_MINUTES * 60))
   RUN_ONE_STAGE="wall clock arm"
-  if ! killer=$(arm_wall_clock "${seconds}" "${name}") || ! kill -0 "${killer}" 2>/dev/null; then
+  if ! killer=$(arm_wall_clock "${seconds}" "${name}" "${RUN_DIR}/slot-${slot}") || ! kill -0 "${killer}" 2>/dev/null; then
     token=""
     unset token
     cleanup_job "${name}" "${net}"

@@ -29,7 +29,8 @@ AAP_DISK_FLOOR_GB=15
 AAP_JOB_MEMORY=12g
 AAP_JOB_CPUS=6
 AAP_JOB_PIDS_LIMIT=4096
-# Stop and remove the container after this many minutes. 1..1440. Jobs time out at 90.
+# Stop and remove a container without a job after this many minutes, and a job
+# after this many minutes of its own. 1..1440. Jobs time out at 90.
 AAP_JOB_TIMEOUT_MINUTES=120
 # Parallel job containers, 1..5. Absent means 1. An empty value is refused.
 # AAP_JOB_CPUS and AAP_JOB_MEMORY above are the pool total. Each container gets
