@@ -26,6 +26,7 @@ RUN apt-get update \
       iptables \
       jq \
       libdbus-1-dev \
+      libssl-dev \
       mysql-client \
       openssl \
       passwd \
